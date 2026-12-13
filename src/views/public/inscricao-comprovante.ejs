@@ -60,6 +60,14 @@
     .no-print-bar button { background: #2563eb; color: white; border: none; padding: 6px 16px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
     .no-print-bar button:hover { background: #1d4ed8; }
   }
+  @media screen and (max-width: 700px) {
+    body { padding: 8px; }
+    .page-wrap { width: 100%; min-height: 0; padding: 0; }
+    .comprovante { width: 100%; padding: 16px; min-height: 0; }
+    .pagina { min-height: 0; }
+    .dados-grid { grid-template-columns: 1fr; }
+    .header, .footer { flex-wrap: wrap; gap: 10px; }
+  }
 </style>
 
 <!-- Barra de ação (somente tela) -->

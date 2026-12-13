@@ -289,7 +289,7 @@ test('muda o status com histórico e auditoria; repetir não duplica', async () 
 test('a tela continua mudando o status como antes', async () => {
   const resposta: any = {};
   const res: any = { status: (c: number) => (resposta.status = c, res), json: (j: unknown) => (resposta.body = j, res) };
-  const req: any = { session: { user: { id: pessoaB.id, nome: 'bia', role: 'secom' } }, params: { id: String(solB.id) }, body: { status: 'aprovado' } };
+  const req: any = { session: { user: { id: pessoaB.id, nome: 'bia', role: 'secom', municipio_id: b.id } }, params: { id: String(solB.id) }, body: { status: 'aprovado' } };
   await statusDaTela(req, res);
   assert.deepEqual(resposta.body, { ok: true });
   await solB.reload();

@@ -8,6 +8,14 @@ export function getActiveMid(req: any): number | null {
   return raw ? parseInt(String(raw), 10) : null;
 }
 
+// Registro já carregado: super_admin acessa todos; os demais só o próprio município,
+// e o perfil secretaria só a própria secretaria.
+export function podeAcessar(user: any, registro: any): boolean {
+  if (user.role === 'super_admin') return true;
+  if (registro.municipio_id && registro.municipio_id !== user.municipio_id) return false;
+  return user.role !== 'secretaria' || registro.secretaria_id === user.secretaria_id;
+}
+
 export function municipioWhere(user: any, extra: Record<string, any> = {}, activeMid?: number | null): Record<string, any> {
   if (user.role === 'super_admin') {
     if (activeMid) return { municipio_id: activeMid, ...extra };

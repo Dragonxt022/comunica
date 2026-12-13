@@ -41,6 +41,7 @@ import { getConfigCache, setConfigCache } from './src/lib/config-cache.ts';
 import { sessionStore } from './src/lib/session-store.ts';
 import { startWhatsapp } from './src/lib/whatsapp.ts';
 import { STATUS_SOLICITACAO, STATUS_SOLICITACAO_MAP } from './src/lib/status-solicitacao.ts';
+import { rotuloPerfil } from './src/lib/rotulo-perfil.ts';
 
 dotenv.config();
 
@@ -113,6 +114,7 @@ export const DEFAULT_STATUS_EVENTOS = [
 app.use(async (req, res, next) => {
   res.locals.user = (req as any).session.user || null;
   res.locals.path = req.path;
+  res.locals.rotuloPerfil = rotuloPerfil;
   res.locals.statusSolicitacao = STATUS_SOLICITACAO;
   res.locals.statusSolicitacaoMap = STATUS_SOLICITACAO_MAP;
 
@@ -229,6 +231,8 @@ async function seed() {
   await addCol('users', 'whatsapp_codigo_expira_em', 'DATETIME NULL');
   await addCol('users', 'whatsapp_notificacoes_ativo', 'BOOLEAN NOT NULL DEFAULT 0');
   await addCol('users', 'whatsapp_prompt_snooze_until', 'DATETIME NULL');
+  await addCol('users', 'push_permission_asked', 'BOOLEAN NOT NULL DEFAULT 0');
+  await addCol('users', 'tutorial_concluido', 'BOOLEAN NOT NULL DEFAULT 0');
   await addCol('eventos', 'arquivado', 'BOOLEAN NOT NULL DEFAULT 0');
   await addCol('solicitacoes', 'arte_final_url', 'VARCHAR(500) NULL');
   await addCol('solicitacoes', 'arte_final_nome', 'VARCHAR(255) NULL');
@@ -614,7 +618,7 @@ async function startServer() {
               corpo: `${ev.titulo} às ${horaDe(ev.data_inicio)}`,
               url: '/eventos',
               tipo: 'evento_lembrete',
-            });
+            }, ev.municipio_id);
             await Evento.update({ notificado_1dia: true } as any, { where: { id: ev.id } });
           }
         }
@@ -631,7 +635,7 @@ async function startServer() {
               corpo: `${ev.titulo} às ${horaDe(ev.data_inicio)}`,
               url: '/eventos',
               tipo: 'evento_lembrete',
-            });
+            }, ev.municipio_id);
             await Evento.update({ notificado_1h: true } as any, { where: { id: ev.id } });
           }
         }
@@ -666,7 +670,7 @@ async function startServer() {
           // Notifica criador do plano
           await import('./src/lib/notificacao.ts').then(({ notificar, notificarRole }) => {
             notificar(plano.criado_por, payload).catch(() => {});
-            notificarRole(['admin', 'secom'], payload).catch(() => {});
+            notificarRole(['admin', 'secom'], payload, plano.municipio_id).catch(() => {});
           });
           await AcaoPlanejamento.update({ notificado_prazo: true } as any, { where: { id: acao.id } });
         }
@@ -705,7 +709,7 @@ async function startServer() {
 
           const secomUsers = await User.findAll({ where: { role: 'secom', municipio_id: mun.id, ativo: true } });
           for (const u of secomUsers) notificar(u.id, payload).catch(() => {});
-          await notificarRole(['super_admin'], payload).catch(() => {});
+          await notificarRole(['super_admin'], payload, mun.id).catch(() => {});
         }
       } catch (e) { /* silencioso */ }
     };

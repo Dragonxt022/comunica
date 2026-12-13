@@ -58,11 +58,13 @@
     <% } %>
 
     <!-- Conteúdo da matéria -->
+    <% if (String(release.conteudo || '').replace(/<(?!img|iframe|video)[^>]*>|&nbsp;/gi, '').trim()) { %>
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 md:p-12">
         <div id="release-content" class="release-typography">
             <%- release.conteudo %>
         </div>
     </div>
+    <% } %>
 
     <!-- Rodapé da matéria -->
     <footer class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 py-6 border-t border-slate-200">

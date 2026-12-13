@@ -42,12 +42,13 @@
             </div>
 
             <div class="flex flex-col items-center gap-2 w-full">
-                <span class="px-3 py-1 text-xs font-semibold rounded-full capitalize
-                    <%= usuario.role === 'admin'    ? 'bg-purple-100 text-purple-700' :
+                <span class="px-3 py-1 text-xs font-semibold rounded-full
+                    <%= usuario.role === 'super_admin' ? 'bg-red-100 text-red-700' :
+                       usuario.role === 'admin'    ? 'bg-purple-100 text-purple-700' :
                        usuario.role === 'secom'     ? 'bg-blue-100 text-blue-700' :
                        usuario.role === 'imprensa'  ? 'bg-orange-100 text-orange-700' :
                        'bg-slate-100 text-slate-600' %>">
-                    <%= usuario.role === 'admin' ? 'Administrador' : usuario.role === 'secom' ? 'SECOM' : usuario.role === 'imprensa' ? 'Imprensa' : 'Secretaria' %>
+                    <%= rotuloPerfil(usuario.role) %>
                 </span>
                 <% if(usuario.secretaria) { %>
                 <div class="flex items-center gap-1.5 text-xs text-slate-500">
@@ -175,6 +176,20 @@
                         </template>
                         <p x-show="erro" x-cloak class="text-xs text-red-600" x-text="erro"></p>
                     </div>
+                </div>
+
+                <div class="pt-4 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap"
+                     x-data="{ msg: '', async ativar() {
+                         var r = window.ativarNotificacoes ? await window.ativarNotificacoes() : 'indisponivel';
+                         this.msg = r === 'granted' ? 'Notificações ativadas neste aparelho.'
+                             : r === 'denied' ? 'O navegador bloqueou. Libere nas permissões do site.'
+                             : r === 'indisponivel' ? 'Este navegador não oferece notificações.' : '';
+                     } }">
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-800">Notificações neste aparelho</h3>
+                        <p class="text-xs text-slate-500 mt-0.5" x-text="msg || 'Receba alertas do sistema pelo navegador.'"></p>
+                    </div>
+                    <button type="button" @click="ativar()" class="px-4 py-2 rounded-lg border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition">Ativar neste aparelho</button>
                 </div>
 
                 <div class="pt-4 border-t border-slate-100 space-y-4">

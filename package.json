@@ -7,7 +7,7 @@
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
     "lint": "tsc --noEmit",
-    "test": "node --import tsx --test tests/artes.test.ts tests/api.test.ts",
+    "test": "node --import tsx --test tests/artes.test.ts tests/api.test.ts tests/isolamento.test.ts tests/isolamento-rotas.test.ts",
     "integracao": "tsx scripts/integracao.ts"
   },
   "dependencies": {

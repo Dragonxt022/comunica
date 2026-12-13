@@ -5,8 +5,10 @@ import SolicitacaoRepository from './repository.ts';
 import { Secretaria, Solicitacao, SolicitacaoComentario, SolicitacaoImagem, User, Evento, EventoResponsavel, Municipio, AcaoPlanejamento } from '../../database/models/index.ts';
 import { sseBroker } from '../../lib/sse.ts';
 import { notificar, notificarRole } from '../../lib/notificacao.ts';
-import { secretariaWhere, municipioWhere, getActiveMid } from '../../lib/municipio-filter.ts';
+import { secretariaWhere, municipioWhere, getActiveMid, podeAcessar } from '../../lib/municipio-filter.ts';
 import { sanitizeDescricao, normalizeDescricao } from '../../lib/sanitize-html.ts';
+import { vinculoValido } from '../planejamento/acesso.ts';
+import { filtrarResponsaveis } from '../../lib/responsaveis.ts';
 import { STATUS_PERMITIDOS, gravarStatus, avisarStatus } from './status.service.ts';
 
 function parseIds(raw: any): number[] {
@@ -25,6 +27,25 @@ function deleteFile(urlPath: string | null | undefined) {
     const abs = path.join(process.cwd(), 'public', urlPath);
     if (fs.existsSync(abs)) fs.unlinkSync(abs);
   } catch {}
+}
+
+// Carrega a solicitação de req.params.id; `negado` traz o status HTTP da recusa.
+async function buscarComAcesso(req: Request) {
+  const sol: any = await SolicitacaoRepository.findById(Number(req.params.id));
+  const negado = !sol ? 404 : podeAcessar((req as any).session.user, sol) ? 0 : 403;
+  return { sol, negado };
+}
+
+const recusarJson = (res: Response, status: number) =>
+  res.status(status).json({ ok: false, error: status === 404 ? 'Não encontrado' : 'Sem permissão' });
+
+// O multer grava antes de o controller rodar: apaga o que veio numa requisição recusada.
+function descartarUploads(req: Request) {
+  const { file, files } = req as any;
+  for (const f of [file, ...(Array.isArray(files) ? files : [])]) {
+    if (!f?.path) continue;
+    try { fs.unlinkSync(f.path); } catch {}
+  }
 }
 
 // Anexa novos arquivos enviados como imagens da galeria (ordem contínua a partir do máximo atual),
@@ -197,6 +218,9 @@ export const updateStatus = async (req: Request, res: Response) => {
     const { status } = req.body;
     if (!STATUS_PERMITIDOS.includes(status)) return res.status(400).json({ ok: false, error: 'Status inválido' });
 
+    const { sol, negado } = await buscarComAcesso(req);
+    if (negado) return recusarJson(res, negado);
+
     const id = Number(req.params.id);
     await gravarStatus(id, status, user.id);
     await avisarStatus(id, status, user);
@@ -253,10 +277,17 @@ export const store = async (req: Request, res: Response) => {
     // relevante para super_admin, que pode abrir chamados em qualquer município.
     const secRegistro = secId ? await Secretaria.findByPk(Number(secId)) : null;
     const municipioIdChamado = secRegistro?.municipio_id || user.municipio_id;
+    // Só super_admin pode abrir chamado em secretaria de outro município.
+    if (user.role !== 'super_admin' && secId && secRegistro?.municipio_id !== user.municipio_id) {
+      return res.status(403).send('Secretaria inválida para o seu município');
+    }
 
     const { prazo } = req.body;
     const acaoId = req.body.acao_id ? Number(req.body.acao_id) : null;
     const planoId = req.body.plano_id ? Number(req.body.plano_id) : null;
+    if (!(await vinculoValido(user, municipioIdChamado, planoId, acaoId))) {
+      return res.status(403).send('Plano ou ação inválidos para o seu município');
+    }
 
     // Evita criar solicitação duplicada a partir da mesma ação (reenvio / duplo clique).
     if (acaoId) {
@@ -293,7 +324,7 @@ export const store = async (req: Request, res: Response) => {
         corpo: `${titulo} (${tipo_midia})`,
         url: `/solicitacoes/${sol.id}`,
         tipo: 'solicitacao_nova',
-      }).catch(() => {});
+      }, municipioIdChamado).catch(() => {});
     }
 
     if (criar_evento === '1' && data_inicio && data_fim) {
@@ -313,7 +344,7 @@ export const store = async (req: Request, res: Response) => {
         plano_id: planoId,
       } as any);
 
-      const ids = parseIds(req.body['responsaveis[]'] || req.body.responsaveis);
+      const ids = await filtrarResponsaveis(parseIds(req.body['responsaveis[]'] || req.body.responsaveis), municipioIdChamado);
       if (ids.length) {
         await EventoResponsavel.bulkCreate(ids.map((uid: number) => ({ evento_id: (evento as any).id, user_id: uid })));
       }
@@ -324,7 +355,7 @@ export const store = async (req: Request, res: Response) => {
         corpo: `${titulo} — ${dataFmt}${local ? ' · ' + local : ''}`,
         url: `/eventos`,
         tipo: 'evento_novo',
-      }).catch(() => {});
+      }, municipioIdChamado).catch(() => {});
     }
 
     // Vincula a solicitação criada a uma ação do planejamento (quando aberta a partir dela)
@@ -365,6 +396,8 @@ export const excluirImagem = async (req: Request, res: Response) => {
     }
     const id = Number(req.params.id);
     const imagemId = Number(req.params.imagemId);
+    const { negado } = await buscarComAcesso(req);
+    if (negado) return recusarJson(res, negado);
     const imagem = await SolicitacaoImagem.findByPk(imagemId);
     if (!imagem || (imagem as any).solicitacao_id !== id) {
       return res.status(404).json({ ok: false, error: 'Imagem não encontrada' });
@@ -415,6 +448,12 @@ export const addComentario = async (req: Request, res: Response) => {
     const { texto } = req.body;
     const file = (req as any).file;
 
+    const { sol, negado } = await buscarComAcesso(req);
+    if (negado) {
+      descartarUploads(req);
+      return res.redirect('/solicitacoes');
+    }
+
     const textoRaw = String(texto || '').trim();
     const temImagem = /<img[\s>]/i.test(textoRaw);
     const textoSemTags = textoRaw.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim();
@@ -423,8 +462,6 @@ export const addComentario = async (req: Request, res: Response) => {
     if (!temTexto && !temImagem && !file) {
       return res.redirect(`/solicitacoes/${id}#feed`);
     }
-
-    const sol = await SolicitacaoRepository.findById(id);
 
     await SolicitacaoComentario.create({
       solicitacao_id: id,
@@ -452,7 +489,7 @@ export const addComentario = async (req: Request, res: Response) => {
         corpo: `${tituloSol} — ${corpoNotif}`,
         url: `/solicitacoes/${id}`,
         tipo: 'solicitacao_comentario',
-      }).catch(() => {});
+      }, sol.municipio_id).catch(() => {});
     } else if (sol?.criado_por && sol.criado_por !== user.id) {
       notificar(sol.criado_por, {
         titulo: '💬 Novo comentário',
@@ -483,6 +520,8 @@ export const uploadInlineImagem = async (req: Request, res: Response) => {
 export const getComentariosJson = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
+    const { negado } = await buscarComAcesso(req);
+    if (negado) return res.status(negado).json([]);
     const comentarios = await SolicitacaoComentario.findAll({
       where: { solicitacao_id: id },
       include: [{ model: User, as: 'autor', attributes: ['id', 'nome', 'avatar'] }],
@@ -506,12 +545,8 @@ export const aprovar = async (req: Request, res: Response) => {
   try {
     const user = (req as any).session.user;
     const id = Number(req.params.id);
-    const sol = await SolicitacaoRepository.findById(id);
-    if (!sol) return res.redirect('/solicitacoes');
-
-    if (user.role === 'secretaria' && sol.secretaria_id !== user.secretaria_id) {
-      return res.redirect('/solicitacoes');
-    }
+    const { sol, negado } = await buscarComAcesso(req);
+    if (negado) return res.redirect('/solicitacoes');
 
     await SolicitacaoRepository.update(id, { status: 'finalizado' });
     await SolicitacaoComentario.create({
@@ -534,7 +569,7 @@ export const aprovar = async (req: Request, res: Response) => {
       corpo: `"${sol.titulo}" foi aprovada e encerrada.`,
       url: `/solicitacoes/${id}`,
       tipo: 'solicitacao_aprovada',
-    }).catch(() => {});
+    }, sol.municipio_id).catch(() => {});
 
     return res.redirect(`/solicitacoes/${id}`);
   } catch (error) {
@@ -548,12 +583,8 @@ export const pedirRevisao = async (req: Request, res: Response) => {
     const user = (req as any).session.user;
     const id = Number(req.params.id);
     const { texto } = req.body;
-    const sol = await SolicitacaoRepository.findById(id);
-    if (!sol) return res.redirect('/solicitacoes');
-
-    if (user.role === 'secretaria' && sol.secretaria_id !== user.secretaria_id) {
-      return res.redirect('/solicitacoes');
-    }
+    const { sol, negado } = await buscarComAcesso(req);
+    if (negado) return res.redirect('/solicitacoes');
 
     await SolicitacaoRepository.update(id, { status: 'produção' });
     await SolicitacaoComentario.create({
@@ -576,7 +607,7 @@ export const pedirRevisao = async (req: Request, res: Response) => {
       corpo: `"${sol.titulo}" precisa de revisão.`,
       url: `/solicitacoes/${id}`,
       tipo: 'solicitacao_revisao',
-    }).catch(() => {});
+    }, sol.municipio_id).catch(() => {});
 
     return res.redirect(`/solicitacoes/${id}#feed`);
   } catch (error) {
@@ -588,11 +619,8 @@ export const pedirRevisao = async (req: Request, res: Response) => {
 export const editView = async (req: Request, res: Response) => {
   try {
     const user = (req as any).session.user;
-    const sol = await SolicitacaoRepository.findById(Number(req.params.id));
-    if (!sol) return res.redirect('/solicitacoes');
-    if (user.role === 'secretaria' && sol.secretaria_id !== user.secretaria_id) {
-      return res.redirect('/solicitacoes');
-    }
+    const { sol, negado } = await buscarComAcesso(req);
+    if (negado) return res.redirect('/solicitacoes');
     const secWhere: any = { ativo: true, municipio_id: user.role === 'super_admin' ? sol.municipio_id : user.municipio_id };
     const secretarias = await Secretaria.findAll({ where: secWhere, order: [['nome', 'ASC']] });
     res.render('solicitacoes/edit', { title: `Editar Solicitação #${sol.id}`, sol, secretarias });
@@ -605,6 +633,8 @@ export const editView = async (req: Request, res: Response) => {
 export const updateSolicitacao = async (req: Request, res: Response) => {
   try {
     const user = (req as any).session.user;
+    const { negado } = await buscarComAcesso(req);
+    if (negado) return res.redirect('/solicitacoes');
     const { titulo, prioridade, tipo_midia, secretaria_id, prazo } = req.body;
     const descricao = sanitizeDescricao(req.body.descricao);
     const updateData: any = { titulo, descricao, prioridade, tipo_midia, prazo: prazo || null };
@@ -612,6 +642,10 @@ export const updateSolicitacao = async (req: Request, res: Response) => {
       updateData.secretaria_id = secretaria_id;
       // Mantém o município do chamado sincronizado com o da secretaria escolhida.
       const secRegistro = await Secretaria.findByPk(Number(secretaria_id));
+      // Só super_admin pode levar o chamado para outro município.
+      if (user.role !== 'super_admin' && secRegistro?.municipio_id !== user.municipio_id) {
+        return res.status(403).send('Secretaria inválida para o seu município');
+      }
       if (secRegistro?.municipio_id) updateData.municipio_id = secRegistro.municipio_id;
     }
     await SolicitacaoRepository.update(Number(req.params.id), updateData);
@@ -625,11 +659,20 @@ export const updateSolicitacao = async (req: Request, res: Response) => {
 export const updateMaterial = async (req: Request, res: Response) => {
   try {
     const user = (req as any).session.user;
-    if (!['admin', 'secom', 'super_admin'].includes(user.role)) return res.status(403).json({ ok: false, error: 'Sem permissão' });
+    if (!['admin', 'secom', 'super_admin'].includes(user.role)) {
+      descartarUploads(req);
+      return res.status(403).json({ ok: false, error: 'Sem permissão' });
+    }
 
     const id = Number(req.params.id);
     const { link_publicacao, link_arquivo_matriz } = req.body;
     const files = ((req as any).files || []) as UploadedFile[];
+
+    const { negado } = await buscarComAcesso(req);
+    if (negado) {
+      descartarUploads(req);
+      return recusarJson(res, negado);
+    }
 
     const updates: any = {};
     if (link_publicacao !== undefined) {
@@ -664,11 +707,20 @@ export const updateMaterial = async (req: Request, res: Response) => {
 export const concluir = async (req: Request, res: Response) => {
   try {
     const user = (req as any).session.user;
-    if (!['admin', 'secom', 'super_admin'].includes(user.role)) return res.status(403).json({ ok: false, error: 'Sem permissão' });
+    if (!['admin', 'secom', 'super_admin'].includes(user.role)) {
+      descartarUploads(req);
+      return res.status(403).json({ ok: false, error: 'Sem permissão' });
+    }
 
     const id = Number(req.params.id);
     const { link_publicacao, link_arquivo_matriz } = req.body;
     const files = ((req as any).files || []) as UploadedFile[];
+
+    const { negado } = await buscarComAcesso(req);
+    if (negado) {
+      descartarUploads(req);
+      return recusarJson(res, negado);
+    }
 
     const updates: any = { status: 'concluído' };
     if (link_publicacao?.trim()) {

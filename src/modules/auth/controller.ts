@@ -121,6 +121,8 @@ export const login = async (req: Request, res: Response) => {
       whatsapp_numero: (user as any).whatsapp_numero || null,
       whatsapp_notificacoes_ativo: (user as any).whatsapp_notificacoes_ativo || false,
       whatsapp_prompt_snooze_until: (user as any).whatsapp_prompt_snooze_until || null,
+      pushPermissionAsked: !!user.push_permission_asked,
+      tutorialConcluido: !!user.tutorial_concluido,
     };
 
     (req as any).session.deviceInfo = {
@@ -262,6 +264,18 @@ export const whatsappSnooze = async (req: Request, res: Response) => {
     res.json({ ok: true });
   } catch (error) {
     console.error('Erro ao adiar aviso de WhatsApp:', error);
+    res.status(500).json({ ok: false });
+  }
+};
+
+export const tutorialConcluido = async (req: Request, res: Response) => {
+  const sessionUser = (req as any).session.user;
+  try {
+    await User.update({ tutorial_concluido: true } as any, { where: { id: sessionUser.id } });
+    sessionUser.tutorialConcluido = true;
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Erro ao salvar tutorial:', error);
     res.status(500).json({ ok: false });
   }
 };

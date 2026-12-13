@@ -76,7 +76,7 @@ const saudacao = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
                 <span class="text-xs font-semibold text-slate-700 leading-tight">Biblioteca</span>
             </a>
 
-            <% if(user.role !== 'secretaria') { %>
+            <% if(user.role === 'admin' || user.role === 'secom' || user.role === 'super_admin') { %>
             <a href="/releases"
                class="group flex flex-col items-center gap-2 p-4 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl transition text-center">
                 <div class="w-9 h-9 rounded-lg bg-slate-50 group-hover:bg-slate-100 flex items-center justify-center transition">
@@ -84,7 +84,7 @@ const saudacao = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
                 </div>
                 <span class="text-xs font-semibold text-slate-700 leading-tight">Releases</span>
             </a>
-            <% } else { %>
+            <% } else if(user.role === 'secretaria') { %>
             <a href="/inscricoes"
                class="group flex flex-col items-center gap-2 p-4 bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-xl transition text-center">
                 <div class="w-9 h-9 rounded-lg bg-emerald-50 group-hover:bg-emerald-100 flex items-center justify-center transition">

@@ -33,7 +33,7 @@
         <div class="mt-2">
           <span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-medium <%= vagas <= 10 ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700' %>">
             <span class="w-1.5 h-1.5 rounded-full <%= vagas <= 10 ? 'bg-red-500' : 'bg-green-500' %>"></span>
-            <%= vagas %> vaga<%= vagas !== 1 ? 's' : '' %> disponível<%= vagas !== 1 ? 'veis' : '' %>
+            <%= vagas %> vaga<%= vagas !== 1 ? 's' : '' %> <%= vagas !== 1 ? 'disponíveis' : 'disponível' %>
           </span>
         </div>
         <% } %>

@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { isAuthenticated } from '../../middlewares/auth.middleware.ts';
 import PushSubscription from '../../database/models/PushSubscription.ts';
+import User from '../../database/models/User.ts';
 
 const router = Router();
 
@@ -35,9 +36,16 @@ router.post('/unsubscribe', isAuthenticated, async (req: Request, res: Response)
   }
 });
 
-router.post('/mark-asked', isAuthenticated, (req: Request, res: Response) => {
-  (req as any).session.user.pushPermissionAsked = true;
-  res.json({ ok: true });
+router.post('/mark-asked', isAuthenticated, async (req: Request, res: Response) => {
+  try {
+    const sessionUser = (req as any).session.user;
+    await User.update({ push_permission_asked: true } as any, { where: { id: sessionUser.id } });
+    sessionUser.pushPermissionAsked = true;
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('push mark-asked error:', error);
+    res.status(500).json({ ok: false });
+  }
 });
 
 export default router;

@@ -15,6 +15,7 @@ router.post('/dispositivos/:sid/encerrar', isAuthenticated, AuthController.encer
 
 router.post('/perfil/whatsapp/enviar-codigo', isAuthenticated, AuthController.whatsappEnviarCodigo);
 router.post('/perfil/whatsapp/confirmar-codigo', isAuthenticated, AuthController.whatsappConfirmarCodigo);
+router.post('/perfil/tutorial-concluido', isAuthenticated, AuthController.tutorialConcluido);
 router.post('/perfil/whatsapp-snooze', isAuthenticated, AuthController.whatsappSnooze);
 
 export default router;

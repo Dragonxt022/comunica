@@ -1,3 +1,4 @@
+import { Op } from 'sequelize';
 import Notificacao from '../database/models/Notificacao.ts';
 import { User } from '../database/models/index.ts';
 import { sendToUser } from './push.ts';
@@ -27,8 +28,14 @@ export async function notificar(userId: number, payload: NotifPayload): Promise<
   }
 }
 
-export async function notificarRole(role: string | string[], payload: NotifPayload): Promise<void> {
+// Avisa quem tem o perfil no município informado; super_admin recebe de qualquer município.
+// Sem município, só super_admin é avisado.
+export async function notificarRole(role: string | string[], payload: NotifPayload, municipioId: number | null | undefined): Promise<void> {
   const roles = Array.isArray(role) ? role : [role];
-  const users = await User.findAll({ where: { role: roles, ativo: true }, attributes: ['id'] });
+  const alvo: any[] = [];
+  if (municipioId) alvo.push({ role: roles, municipio_id: municipioId });
+  if (roles.includes('super_admin')) alvo.push({ role: 'super_admin' });
+  if (!alvo.length) return;
+  const users = await User.findAll({ where: { ativo: true, [Op.or]: alvo }, attributes: ['id'] });
   await Promise.allSettled(users.map((u) => notificar(u.id, payload)));
 }

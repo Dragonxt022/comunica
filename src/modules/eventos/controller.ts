@@ -5,7 +5,9 @@ import EventoRepository from './repository.ts';
 import { Secretaria, Evento, User, EventoResponsavel, AcaoPlanejamento, Solicitacao, SolicitacaoComentario } from '../../database/models/index.ts';
 import { sseBroker } from '../../lib/sse.ts';
 import { notificar, notificarRole } from '../../lib/notificacao.ts';
-import { secretariaWhere, getActiveMid } from '../../lib/municipio-filter.ts';
+import { secretariaWhere, getActiveMid, podeAcessar } from '../../lib/municipio-filter.ts';
+import { vinculoValido } from '../planejamento/acesso.ts';
+import { filtrarResponsaveis } from '../../lib/responsaveis.ts';
 
 function capaUrl(file: Express.Multer.File): string {
   const rel = file.path.replace(/.*public[\\/]/, '').replace(/\\/g, '/');
@@ -23,6 +25,23 @@ function deleteCapaFile(urlPath: string | null) {
 function parseIds(raw: any): number[] {
   if (!raw) return [];
   return (Array.isArray(raw) ? raw : [raw]).map(Number).filter(Boolean);
+}
+
+// Carrega o evento de req.params.id; `negado` traz o status HTTP da recusa.
+async function buscarComAcesso(req: Request) {
+  const evento: any = await EventoRepository.findById(Number(req.params.id));
+  const negado = !evento ? 404 : podeAcessar((req as any).session.user, evento) ? 0 : 403;
+  return { evento, negado };
+}
+
+const recusarJson = (res: Response, status: number) =>
+  res.status(status).json({ ok: false, error: status === 404 ? 'Não encontrado' : 'Sem permissão' });
+
+// O multer grava antes de o controller rodar: apaga a capa de uma requisição recusada.
+function descartarUpload(req: Request) {
+  const file = (req as any).file;
+  if (!file?.path) return;
+  try { fs.unlinkSync(file.path); } catch {}
 }
 
 export const list = async (req: Request, res: Response) => {
@@ -85,11 +104,8 @@ export const createView = async (req: Request, res: Response) => {
 export const editView = async (req: Request, res: Response) => {
   try {
     const user = (req as any).session.user;
-    const evento = await EventoRepository.findById(Number(req.params.id));
-    if (!evento) return res.redirect('/eventos');
-    if (user.role !== 'super_admin' && (evento as any).municipio_id && (evento as any).municipio_id !== user.municipio_id) {
-      return res.status(403).redirect('/eventos');
-    }
+    const { evento, negado } = await buscarComAcesso(req);
+    if (negado) return res.redirect('/eventos');
     const secWhere: any = { ativo: true };
     const usrWhere: any = { ativo: true };
     if (user.role !== 'super_admin') {
@@ -111,21 +127,32 @@ export const update = async (req: Request, res: Response) => {
     const { titulo, descricao, local, data_inicio, data_fim, tipo, secretaria_id } = req.body;
     const file = (req as any).file as Express.Multer.File | undefined;
 
-    const eventoAntes = await EventoRepository.findById(id);
+    const user = (req as any).session.user;
+    const { evento: eventoAntes, negado } = await buscarComAcesso(req);
+    if (negado) {
+      descartarUpload(req);
+      return res.redirect('/eventos');
+    }
 
-    const updateData: any = { titulo, descricao, local, data_inicio, data_fim, tipo, secretaria_id };
-    if (secretaria_id) {
+    const updateData: any = { titulo, descricao, local, data_inicio, data_fim, tipo };
+    if (['admin', 'secom', 'super_admin'].includes(user.role) && secretaria_id) {
+      updateData.secretaria_id = secretaria_id;
       const secRegistro = await Secretaria.findByPk(Number(secretaria_id));
+      // Só super_admin pode levar o evento para outro município.
+      if (user.role !== 'super_admin' && secRegistro?.municipio_id !== user.municipio_id) {
+        descartarUpload(req);
+        return res.status(403).send('Secretaria inválida para o seu município');
+      }
       if (secRegistro?.municipio_id) updateData.municipio_id = secRegistro.municipio_id;
     }
     if (file) {
       updateData.imagem_capa = capaUrl(file);
-      if (eventoAntes) deleteCapaFile((eventoAntes as any).imagem_capa);
+      deleteCapaFile(eventoAntes.imagem_capa);
     }
 
     await EventoRepository.update(id, updateData);
 
-    const ids = parseIds(req.body.responsaveis);
+    const ids = await filtrarResponsaveis(parseIds(req.body.responsaveis), updateData.municipio_id ?? eventoAntes.municipio_id);
     await EventoResponsavel.destroy({ where: { evento_id: id } });
     if (ids.length) {
       await EventoResponsavel.bulkCreate(ids.map(uid => ({ evento_id: id, user_id: uid })));
@@ -148,7 +175,7 @@ export const update = async (req: Request, res: Response) => {
       corpo: `${titulo} — ${corpo}`,
       url: `/eventos`,
       tipo: 'evento_atualizado',
-    }).catch(() => {});
+    }, updateData.municipio_id ?? (eventoAntes as any)?.municipio_id).catch(() => {});
 
     res.redirect('/eventos');
   } catch (error) {
@@ -167,7 +194,8 @@ export const updateStatus = async (req: Request, res: Response) => {
       return res.status(400).json({ ok: false, error: 'Status inválido' });
     }
 
-    const evento = await EventoRepository.findById(id);
+    const { evento, negado } = await buscarComAcesso(req);
+    if (negado) return recusarJson(res, negado);
     await Evento.update({ status }, { where: { id } });
 
     sseBroker.broadcast({
@@ -196,7 +224,7 @@ export const updateStatus = async (req: Request, res: Response) => {
           corpo: `"${evento.titulo}" foi cancelado.`,
           url: `/eventos`,
           tipo: 'evento_cancelado',
-        }).catch(() => {});
+        }, (evento as any).municipio_id).catch(() => {});
         if (evento.criado_por) {
           notificar(evento.criado_por, {
             titulo: '❌ Evento cancelado',
@@ -218,8 +246,8 @@ export const updateStatus = async (req: Request, res: Response) => {
 export const removeCapa = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const evento = await EventoRepository.findById(id);
-    if (!evento) return res.status(404).json({ ok: false });
+    const { evento, negado } = await buscarComAcesso(req);
+    if (negado) return recusarJson(res, negado);
     deleteCapaFile((evento as any).imagem_capa);
     await EventoRepository.update(id, { imagem_capa: null });
     return res.json({ ok: true });
@@ -231,6 +259,8 @@ export const removeCapa = async (req: Request, res: Response) => {
 export const arquivar = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
+    const { negado } = await buscarComAcesso(req);
+    if (negado) return recusarJson(res, negado);
     await Evento.update({ arquivado: true } as any, { where: { id } });
     return res.json({ ok: true });
   } catch (error) {
@@ -263,8 +293,8 @@ export const destroy = async (req: Request, res: Response) => {
       return res.status(403).json({ ok: false, error: 'Sem permissão' });
     }
     const id = Number(req.params.id);
-    const evento = await EventoRepository.findById(id);
-    if (!evento) return res.status(404).json({ ok: false, error: 'Não encontrado' });
+    const { evento, negado } = await buscarComAcesso(req);
+    if (negado) return recusarJson(res, negado);
     if ((evento as any).status !== 'cancelado') {
       return res.status(400).json({ ok: false, error: 'Só é possível excluir eventos cancelados' });
     }
@@ -289,12 +319,32 @@ export const store = async (req: Request, res: Response) => {
     // relevante para super_admin, que pode cadastrar eventos em qualquer município.
     const secRegistro = secId ? await Secretaria.findByPk(Number(secId)) : null;
     const municipioIdEvento = secRegistro?.municipio_id || user.municipio_id;
+    const planoId = req.body.plano_id ? Number(req.body.plano_id) : null;
+    const acaoId = req.body.acao_id ? Number(req.body.acao_id) : null;
+    const solicitacaoId = req.body.solicitacao_id ? Number(req.body.solicitacao_id) : null;
+
+    const recusar = (motivo: string) => {
+      descartarUpload(req);
+      return res.status(403).send(motivo);
+    };
+    // Só super_admin pode cadastrar evento em secretaria de outro município.
+    if (user.role !== 'super_admin' && secId && secRegistro?.municipio_id !== user.municipio_id) {
+      return recusar('Secretaria inválida para o seu município');
+    }
+    if (!(await vinculoValido(user, municipioIdEvento, planoId, acaoId))) {
+      return recusar('Plano ou ação inválidos para o seu município');
+    }
+    if (solicitacaoId) {
+      const sol: any = await Solicitacao.findByPk(solicitacaoId);
+      if (!sol || !podeAcessar(user, sol) || (sol.municipio_id && sol.municipio_id !== municipioIdEvento)) {
+        return recusar('Solicitação inválida para o seu município');
+      }
+    }
 
     // Evento com data no passado é marcado como "Realizado" — não sabemos se
     // foi cancelado, então "Em planejamento" ficaria incorreto.
     const inicioDate = new Date(data_inicio);
     const statusInicial = !isNaN(inicioDate.getTime()) && inicioDate < new Date() ? 'realizado' : 'em_planejamento';
-    const planoId = req.body.plano_id ? Number(req.body.plano_id) : null;
 
     const evento = await EventoRepository.create({
       titulo,
@@ -311,7 +361,7 @@ export const store = async (req: Request, res: Response) => {
       imagem_capa: file ? capaUrl(file) : null,
     });
 
-    const ids = parseIds(req.body.responsaveis);
+    const ids = await filtrarResponsaveis(parseIds(req.body.responsaveis), municipioIdEvento);
     if (ids.length) {
       await EventoResponsavel.bulkCreate(ids.map(uid => ({ evento_id: (evento as any).id, user_id: uid })));
     }
@@ -322,10 +372,9 @@ export const store = async (req: Request, res: Response) => {
       corpo: `${titulo} — ${dataFmt}${local ? ' · ' + local : ''}`,
       url: `/eventos`,
       tipo: 'evento_novo',
-    }).catch(() => {});
+    }, municipioIdEvento).catch(() => {});
 
     // Vincula à solicitação de origem (quando o evento foi criado a partir de uma solicitação)
-    const solicitacaoId = req.body.solicitacao_id ? Number(req.body.solicitacao_id) : null;
     if (solicitacaoId) {
       await SolicitacaoComentario.create({
         solicitacao_id: solicitacaoId,
@@ -337,7 +386,6 @@ export const store = async (req: Request, res: Response) => {
     }
 
     // Vincula ao planejamento se veio de uma ação
-    const acaoId = req.body.acao_id ? Number(req.body.acao_id) : null;
     if (acaoId && planoId) {
       await AcaoPlanejamento.update({ evento_id: (evento as any).id }, { where: { id: acaoId } }).catch(() => {});
       return res.redirect(`/planejamento/${planoId}`);

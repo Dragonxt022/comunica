@@ -25,6 +25,8 @@ class User extends Model {
   public whatsapp_codigo_expira_em!: Date | null;
   public whatsapp_notificacoes_ativo!: boolean;
   public whatsapp_prompt_snooze_until!: Date | null;
+  public push_permission_asked!: boolean;
+  public tutorial_concluido!: boolean;
 
   public async checkPassword(password: string): Promise<boolean> {
     return bcrypt.compare(password, this.senha_hash);
@@ -98,6 +100,8 @@ User.init(
     whatsapp_codigo_expira_em: { type: DataTypes.DATE, allowNull: true },
     whatsapp_notificacoes_ativo: { type: DataTypes.BOOLEAN, defaultValue: false },
     whatsapp_prompt_snooze_until: { type: DataTypes.DATE, allowNull: true },
+    push_permission_asked: { type: DataTypes.BOOLEAN, defaultValue: false },
+    tutorial_concluido: { type: DataTypes.BOOLEAN, defaultValue: false },
   },
   {
     sequelize,
