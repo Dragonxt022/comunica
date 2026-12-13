@@ -5,6 +5,7 @@ import User from './User.ts';
 class Auditoria extends Model {
   public id!: number;
   public user_id!: number | null;
+  public integracao_id!: number | null;
   public acao!: string;
   public entidade!: string;
   public entidade_id!: number | null;
@@ -20,6 +21,10 @@ Auditoria.init(
       primaryKey: true,
     },
     user_id: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    integracao_id: {
       type: DataTypes.INTEGER,
       allowNull: true,
     },

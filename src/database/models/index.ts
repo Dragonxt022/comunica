@@ -32,6 +32,8 @@ import ArteTemplate from './ArteTemplate.ts';
 import ArteTemplateVariante from './ArteTemplateVariante.ts';
 import ArteGeracao from './ArteGeracao.ts';
 import ArteGeracaoArquivo from './ArteGeracaoArquivo.ts';
+import Integracao from './Integracao.ts';
+import IntegracaoRequisicao from './IntegracaoRequisicao.ts';
 
 // ── Existing associations ──────────────────────────────────────────────────
 
@@ -122,4 +124,6 @@ export {
   ArteTemplateVariante,
   ArteGeracao,
   ArteGeracaoArquivo,
+  Integracao,
+  IntegracaoRequisicao,
 };

@@ -50,7 +50,7 @@ class SSEBroker {
       for (const client of this.clients) {
         try { client.write(': ping\n\n'); } catch { this.clients.delete(client); }
       }
-    }, 25_000);
+    }, 25_000).unref(); // não segura o processo (testes e scripts)
   }
 }
 

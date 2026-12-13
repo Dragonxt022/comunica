@@ -8,6 +8,11 @@ import { execSync } from 'child_process';
 import { User, Secretaria, Configuracao, Municipio } from '../../database/models/index.ts';
 import { bustConfigCache } from '../../lib/config-cache.ts';
 import { startWhatsapp, disconnectWhatsapp, getWhatsappStatus } from '../../lib/whatsapp.ts';
+import { Op } from 'sequelize';
+import { DOMINIO_INTEGRACAO } from '../../lib/integracoes.ts';
+
+// Usuários criados para assinar ações de integrações não são contas de pessoas.
+const SEM_USUARIOS_TECNICOS = { email: { [Op.notLike]: `%${DOMINIO_INTEGRACAO}` } };
 
 const __filename_ctrl = fileURLToPath(import.meta.url);
 const __dirname_ctrl  = path.dirname(__filename_ctrl);
@@ -281,7 +286,7 @@ export const listUsuarios = async (req: Request, res: Response) => {
       secWhere.municipio_id = activeMunicipioId;
     }
     const usuarios = await User.findAll({
-      where: userWhere,
+      where: { ...userWhere, ...SEM_USUARIOS_TECNICOS },
       include: [
         { model: Secretaria, as: 'secretaria' },
         { model: Municipio, as: 'municipio' },
@@ -322,7 +327,7 @@ export const storeUsuario = async (req: Request, res: Response) => {
       secWhere.municipio_id = sessionUser.municipio_id;
     }
     const usuarios = await User.findAll({
-      where: userWhere,
+      where: { ...userWhere, ...SEM_USUARIOS_TECNICOS },
       include: [{ model: Secretaria, as: 'secretaria' }, { model: Municipio, as: 'municipio' }],
       order: [['nome', 'ASC']],
     });
@@ -348,7 +353,7 @@ export const updateUsuario = async (req: Request, res: Response) => {
     if (senha && senha.trim() !== '') {
       updateData.senha_hash = await bcrypt.hash(senha, 12);
     }
-    await User.update(updateData, { where: { id: req.params.id } });
+    await User.update(updateData, { where: { id: req.params.id, ...SEM_USUARIOS_TECNICOS } });
     res.redirect('/admin/usuarios');
   } catch (error) {
     console.error(error);
@@ -359,7 +364,7 @@ export const updateUsuario = async (req: Request, res: Response) => {
 export const toggleUsuarioAtivo = async (req: Request, res: Response) => {
   try {
     const usuario = await User.findByPk(req.params.id);
-    if (usuario) {
+    if (usuario && !usuario.email.endsWith(DOMINIO_INTEGRACAO)) {
       await usuario.update({ ativo: !usuario.ativo });
     }
     res.redirect('/admin/usuarios');
@@ -389,7 +394,7 @@ export const editUsuarioView = async (req: Request, res: Response) => {
     const usuario = await User.findByPk(req.params.id, {
       include: [{ model: Secretaria, as: 'secretaria' }, { model: Municipio, as: 'municipio' }],
     });
-    if (!usuario) return res.redirect('/admin/usuarios');
+    if (!usuario || usuario.email.endsWith(DOMINIO_INTEGRACAO)) return res.redirect('/admin/usuarios');
     const secWhere: any = { ativo: true };
     if (user.role !== 'super_admin') secWhere.municipio_id = user.municipio_id;
     const secretarias = await Secretaria.findAll({ where: secWhere, order: [['nome', 'ASC']] });
@@ -403,7 +408,7 @@ export const editUsuarioView = async (req: Request, res: Response) => {
 
 export const destroyUsuario = async (req: Request, res: Response) => {
   try {
-    await User.destroy({ where: { id: req.params.id } });
+    await User.destroy({ where: { id: req.params.id, ...SEM_USUARIOS_TECNICOS } });
     res.redirect('/admin/usuarios');
   } catch (error) {
     console.error(error);

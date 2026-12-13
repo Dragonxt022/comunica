@@ -7,6 +7,7 @@ import { sseBroker } from '../../lib/sse.ts';
 import { notificar, notificarRole } from '../../lib/notificacao.ts';
 import { secretariaWhere, municipioWhere, getActiveMid } from '../../lib/municipio-filter.ts';
 import { sanitizeDescricao, normalizeDescricao } from '../../lib/sanitize-html.ts';
+import { STATUS_PERMITIDOS, gravarStatus, avisarStatus } from './status.service.ts';
 
 function parseIds(raw: any): number[] {
   if (!raw) return [];
@@ -193,46 +194,12 @@ export const updateStatus = async (req: Request, res: Response) => {
     const user = (req as any).session.user;
     if (!['admin', 'secom', 'super_admin'].includes(user.role)) return res.status(403).json({ ok: false, error: 'Sem permissão' });
 
-    const allowed = ['pendente', 'aprovado', 'produção', 'concluído', 'finalizado', 'cancelado'];
     const { status } = req.body;
-    if (!allowed.includes(status)) return res.status(400).json({ ok: false, error: 'Status inválido' });
+    if (!STATUS_PERMITIDOS.includes(status)) return res.status(400).json({ ok: false, error: 'Status inválido' });
 
     const id = Number(req.params.id);
-    await SolicitacaoRepository.update(id, { status });
-    await SolicitacaoComentario.create({
-      solicitacao_id: id,
-      autor_id: user.id,
-      tipo: 'evento',
-      texto: `Status alterado para "${status}"`,
-    });
-
-    sseBroker.broadcast({
-      type: 'solicitacao_status',
-      id,
-      status,
-      updatedBy: user.nome,
-      updatedById: user.id,
-    });
-
-    const notifMap: Record<string, { titulo: string; corpo: string; tipo: string }> = {
-      'produção':   { titulo: 'Em produção',          corpo: `sua solicitação entrou em produção.`,              tipo: 'solicitacao_producao'  },
-      'concluído':  { titulo: 'Pronto para revisão',  corpo: `o material está pronto — aguardando sua aprovação.`, tipo: 'solicitacao_concluida' },
-      'finalizado': { titulo: 'Material finalizado',   corpo: `sua solicitação foi finalizada com sucesso.`,        tipo: 'solicitacao_aprovada'  },
-      'cancelado':  { titulo: 'Solicitação cancelada', corpo: `sua solicitação foi cancelada pela SECOM.`,          tipo: 'solicitacao_cancelada' },
-    };
-
-    if (notifMap[status]) {
-      const sol = await SolicitacaoRepository.findById(id);
-      if (sol?.criado_por) {
-        const n = notifMap[status];
-        notificar(sol.criado_por, {
-          titulo: n.titulo,
-          corpo: `"${sol.titulo}" — ${n.corpo}`,
-          url: `/solicitacoes/${id}`,
-          tipo: n.tipo,
-        }).catch(() => {});
-      }
-    }
+    await gravarStatus(id, status, user.id);
+    await avisarStatus(id, status, user);
 
     return res.json({ ok: true });
   } catch (error) {

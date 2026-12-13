@@ -345,6 +345,12 @@ As variáveis essenciais são:
 
 ---
 
+## API para integrações
+
+Assistentes de IA e outros sistemas acessam o Comunica por `/api/v1`, com credenciais individuais, revogáveis e restritas a um município. Veja [docs/api.md](docs/api.md).
+
+---
+
 ## Configuração do Nginx (HTTPS)
 
 Exemplo de configuração recomendada para produção com SSL:

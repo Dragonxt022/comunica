@@ -23,6 +23,7 @@ import pushRoutes from './src/modules/push/routes.ts';
 import notificacoesRoutes from './src/modules/notificacoes/routes.ts';
 import bibliotecaRoutes from './src/modules/biblioteca/routes.ts';
 import apiRoutes from './src/modules/api/routes.ts';
+import { prepararEsquemaIntegracoes } from './src/lib/integracoes.ts';
 import formulariosRoutes from './src/modules/formularios/routes.ts';
 import inscricoesRoutes from './src/modules/inscricoes/routes.ts';
 import inscricoesHubRoutes from './src/modules/inscricoes/hub.routes.ts';
@@ -357,6 +358,9 @@ async function seed() {
 
     console.log('Seed: Initial data created (SuperAdmin: admin@comunica.gov.br / admin123)');
   }
+
+  // Credenciais de integração da API e coluna de auditoria
+  await prepararEsquemaIntegracoes();
 
   // Gerador de artes: paleta, estilos e modelo inicial por município
   await seedArtes();
