@@ -141,7 +141,7 @@ step "4/5  Atualizando dependências"
 PKG_CHANGED=$(git diff HEAD@{1} HEAD -- package.json 2>/dev/null | head -5 || true)
 if [ -n "$PKG_CHANGED" ]; then
   info "package.json modificado — reinstalando dependências..."
-  npm install --prefer-offline 2>&1 | grep -E "^(added|updated|removed)" | head -5 || true
+  npm install --prefer-offline --no-save 2>&1 | grep -E "^(added|updated|removed)" | head -5 || true
   ok "Dependências atualizadas."
 else
   ok "package.json não alterado — pulando npm install."
